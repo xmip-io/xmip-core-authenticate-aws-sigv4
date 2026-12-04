@@ -1,21 +1,34 @@
 [package]
-name = "xmip-template-rust"
+name = "xmip-core-authenticate-aws-sigv4"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-repository = "https://github.com/IlleNilsson/xmip-template-rust"
-description = "Starter template for a Rust Xmip module repository."
+repository = "https://github.com/IlleNilsson/xmip-core-authenticate-aws-sigv4"
+description = "Authenticate by AWS Signature Version 4, both sides: a request a Location sends signed with a Party's access key, and a far end's signed request read into a claim the gates check. A xmip-core-authenticate technology."
 publish.workspace = true
 
 [lib]
 path = "src/lib.rs"
 
-# Another estate crate is taken from the root's [workspace.dependencies], by
-# path, under the key the root holds for it, with what is this crate's own
-# beside it (TEMPLATE_SETUP.md, *Depending on another Xmip module*):
-#
-#     xmip-context = { workspace = true }
 [dependencies]
+# A Technology depends on its parent Capability, never the reverse
+# (repository-model.md), and on no sibling (ADR-0050 section 6): the
+# capability's error, its presenting and admitting traits and its gate.
+authenticate = { workspace = true }
+# The mechanism's type (xcore::Mechanism), which this module declares as the
+# one that implements it, the secret a key is held as, and the one clock a
+# signature is dated by.
+xcore = { workspace = true }
+# The claim a far end's request is read into, `identify::Presented`, and
+# the verdict the gate gives it, xmip-core-context's.
+identify = { workspace = true }
+context = { workspace = true }
+# The estate's SHA-256 and HMAC (codec::digest), its hex, its percent
+# encoding and its civil calendar, which a signature is made of.
+codec = { workspace = true }
+# The HTTP request a signature covers (net::http::Request), the estate's
+# one, and the challenge it reaches both sides in (net::http::signing).
+net = { workspace = true }
 
 [lints]
 workspace = true

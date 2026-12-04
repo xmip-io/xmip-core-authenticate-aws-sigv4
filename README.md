@@ -1,48 +1,23 @@
-# Xmip repository template — Rust
+# xmip-core-authenticate-aws-sigv4
 
-This repository is the starter snapshot for a Rust Xmip module repository. It is
-not an Xmip runtime capability.
+Authenticate by AWS Signature Version 4, both sides: a request a Location sends signed with the access key a Party holds, and a far end's signed request read into a claim the gates check. A technology of [xmip-core-authenticate](https://github.com/IlleNilsson/xmip-core-authenticate).
 
-For a .NET 11 surface — the PowerShell module, the MAUI desktop GUI or the
-Blazor web GUI — use
-[xmip-template-dotnet](https://github.com/IlleNilsson/xmip-template-dotnet)
-instead. ADR-0014: those surfaces are .NET 11 over the C ABI; the command
-line is Rust, on the runtime's traits (amendments 2026-10-12 and
-2026-11-17).
+The steps AWS documents, in order: a canonical form of the request, a string to sign naming the moment and the scope, a signing key derived from the secret through four HMACs, and the signature.
 
-A repository generated from this template has independent history. Later
-template changes do not rewrite generated repositories, but for one file:
-`.github/workflows/verify.yml`, which `Sync-XmipEstate -Workflow` writes from
-here into every module, and `test/Workflow.Test.ps1` in the estate holds the
-same.
+- **Outward**, `SigV4Presenter` presents an `aws-sigv4` identity in HTTP's `Authorization: AWS4-HMAC-SHA256` (ADR-0019 clause 3). Its value is the access key ID and its secret the secret access key.
+- **Inward**, `SigV4Inward` reads a far end's request into a claim. That claim carries the string to sign, computed from the request itself, and the client's signature. `SigV4Authenticator` checks it against the secret it holds for the access key ID, in constant time. A credential for another region or service than the far end answers for is refused first.
 
-## Before implementation
+A transport hands the request to both sides as one challenge (`net::http::signing`):
 
-Follow [TEMPLATE_SETUP.md](TEMPLATE_SETUP.md), and item 3 first. The new
-repository must be classified and declared in the authoritative Xmip
-architecture manifest before its responsibility or dependencies are treated as
-accepted architecture.
+1. the scope's line, `<region>/<service>`;
+2. the head as it travels, which carries `x-amz-date`;
+3. the body, where the request holds it.
 
-## Building
+The date and `x-amz-content-sha256` are the protocol's headers, and the technology writes them. A Message sent as it is read is signed by the hash in `x-amz-content-sha256`, taken by a first read (`PayloadHash`), and is never held. S3 asks for that header, and the aws-s3 technology writes it. Every header the request carries is signed, except its framing.
 
-A module builds only inside the Xmip estate. Mounted there, it is a member of
-the estate's one Cargo workspace and takes its version, edition, license,
-publish setting and lints from the estate's root `Cargo.toml`, and its
-toolchain from the root's `rust-toolchain.toml` (ADR-0016, amendment
-2026-11-27); it writes its own only where it differs.
-
-## Shared governance
-
-Repository-specific licensing remains explicit in [LICENSE](LICENSE).
-Contribution, security, support, issue and pull-request defaults are inherited
-from [IlleNilsson/.github](https://github.com/IlleNilsson/.github) when they are
-not overridden locally.
+The module declares its own mechanism, `aws-sigv4`, a shared secret that authenticates at the transport (`mechanism()`). It is the mechanism's computation in its own module (the owner, 2026-12-04: *Each authentication should be in its module aka repo*). Until then it was the aws transport's `sigv4`. A transport keeps only what frames the signed request, and links no mechanism (ADR-0068).
 
 ## Verification
 
 The included workflow is manual-only and calls the versioned shared workflow at
-`IlleNilsson/.github@v1`. It does not run on pushes, pull requests or a
-schedule.
-
-The ordered stages are formatting, semantic analysis, linting, compilation and
-linking, and test execution. Packaging and publishing are not configured.
+`IlleNilsson/.github@v1`.
