@@ -3,7 +3,7 @@ name = "xmip-core-authenticate-aws-sigv4"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-repository = "https://github.com/IlleNilsson/xmip-core-authenticate-aws-sigv4"
+repository = "https://github.com/xmip-io/xmip-core-authenticate-aws-sigv4"
 description = "Authenticate by AWS Signature Version 4, both sides: a request a Location sends signed with a Party's access key, and a far end's signed request read into a claim the gates check. A xmip-core-authenticate technology."
 publish.workspace = true
 

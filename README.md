@@ -1,6 +1,6 @@
 # xmip-core-authenticate-aws-sigv4
 
-Authenticate by AWS Signature Version 4, both sides: a request a Location sends signed with the access key a Party holds, and a far end's signed request read into a claim the gates check. A technology of [xmip-core-authenticate](https://github.com/IlleNilsson/xmip-core-authenticate).
+Authenticate by AWS Signature Version 4, both sides: a request a Location sends signed with the access key a Party holds, and a far end's signed request read into a claim the gates check. A technology of [xmip-core-authenticate](https://github.com/xmip-io/xmip-core-authenticate).
 
 The steps AWS documents, in order: a canonical form of the request, a string to sign naming the moment and the scope, a signing key derived from the secret through four HMACs, and the signature.
 
@@ -20,4 +20,4 @@ The module declares its own mechanism, `aws-sigv4`, a shared secret that authent
 ## Verification
 
 The included workflow is manual-only and calls the versioned shared workflow at
-`IlleNilsson/.github@v1`.
+`xmip-io/.github@v1`.
