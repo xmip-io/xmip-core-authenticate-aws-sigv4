@@ -11,8 +11,9 @@ use xcore::{Secret, SecretKind, SecretName};
 const AT: &str = "20260910T120000Z";
 
 fn secret(value: &str) -> Secret {
-    let name = SecretName::new("party-x.aws").expect("a name");
-    Secret::new(name, SecretKind::Password, value.as_bytes().to_vec()).expect("a secret")
+    let name = SecretName::new("party-x.aws").expect("the secret's name should be valid");
+    Secret::new(name, SecretKind::Password, value.as_bytes().to_vec())
+        .expect("the key should make a secret")
 }
 
 /// `request` as the presenter signs it under `scope` for `access_key`, its
@@ -20,20 +21,27 @@ fn secret(value: &str) -> Secret {
 fn signed(request: Request, scope: &str, access_key: &str, key: &str) -> Request {
     let held = secret(key);
     let length = request.body.len() as u64;
-    let challenge = challenge(scope, &request, length).expect("written");
+    let challenge =
+        challenge(scope, &request, length).expect("the request should be written as a challenge");
     let mut exchange = SigV4Presenter
         .present(
             Identity::new(access_key, &held),
             AUTHORIZATION,
             &Channel::clear(),
         )
-        .expect("presented");
-    let Step::Send(said) = exchange.step(&challenge).expect("signed") else {
+        .expect("the access key should be presented");
+    let Step::Send(said) = exchange
+        .step(&challenge)
+        .expect("the request should be signed")
+    else {
         panic!("a signature");
     };
     assert!(matches!(exchange.step(&[]), Ok(Step::Done)), "said once");
     assert!(!format!("{said:?}").contains("Signature"), "never printed");
-    request.header("Authorization", said.text().expect("text"))
+    request.header(
+        "Authorization",
+        said.text().expect("the Authorization value should be text"),
+    )
 }
 
 /// What a far end answering for `scope`, holding `AKID`'s key `secret`,
@@ -44,10 +52,11 @@ fn answered(request: &Request, length: u64, scope: &str) -> Answer {
     )]);
     let inward: Vec<Arc<dyn Inward>> = vec![Arc::new(SigV4Inward)];
     let admit = Gated::new(inward, Arc::new(gate));
-    let challenge = challenge(scope, request, length).expect("written");
+    let challenge =
+        challenge(scope, request, length).expect("the request should be written as a challenge");
     admit
         .exchange(ALGORITHM, &Opening::on(Channel::clear()))
-        .expect("offered")
+        .expect("Signature Version 4 should be offered")
         .step(&challenge)
 }
 
@@ -80,7 +89,9 @@ fn the_documented_s3_example_signs_as_aws_says_it_does() {
         "AKIAIOSFODNN7EXAMPLE",
         "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
     );
-    let authorization = sent.header_value("authorization").expect("signed");
+    let authorization = sent
+        .header_value("authorization")
+        .expect("the request should be signed");
     assert!(authorization.contains("SignedHeaders=host;range;x-amz-content-sha256;x-amz-date"));
     assert!(
         authorization.ends_with(
@@ -166,7 +177,8 @@ fn a_body_sent_as_it_is_read_is_signed_by_the_hash_its_head_carries() {
     // and once to send it, never held.
     let bytes = b"UNA:+.? 'UNB+UNOC:3".repeat(1000);
     let mut hashing = PayloadHash::new();
-    std::io::copy(&mut &bytes[..], &mut hashing).expect("written");
+    std::io::copy(&mut &bytes[..], &mut hashing)
+        .expect("the request should be written as a challenge");
     let payload = hashing.finish();
     assert_eq!(payload, payload_hash(&bytes));
     let length = bytes.len() as u64;
@@ -180,12 +192,19 @@ fn a_body_sent_as_it_is_read_is_signed_by_the_hash_its_head_carries() {
             AUTHORIZATION,
             &Channel::clear(),
         )
-        .expect("presented");
-    let challenge = challenge("eu-north-1/s3", &head, length).expect("written");
-    let Step::Send(said) = exchange.step(&challenge).expect("signed") else {
+        .expect("the access key should be presented");
+    let challenge = challenge("eu-north-1/s3", &head, length)
+        .expect("the request should be written as a challenge");
+    let Step::Send(said) = exchange
+        .step(&challenge)
+        .expect("the request should be signed")
+    else {
         panic!("a signature");
     };
-    let sent = head.header("Authorization", said.text().expect("text"));
+    let sent = head.header(
+        "Authorization",
+        said.text().expect("the Authorization value should be text"),
+    );
     assert!(
         admitted(&answered(&sent, length, "eu-north-1/s3")),
         "its head alone"
@@ -209,10 +228,13 @@ fn a_body_sent_as_it_is_read_is_signed_by_the_hash_its_head_carries() {
             AUTHORIZATION,
             &Channel::clear(),
         )
-        .expect("presented");
+        .expect("the access key should be presented");
     let unhashed = exchange
-        .step(&net::http::signing::challenge("eu-north-1/s3", &bare, length).expect("written"))
-        .expect_err("no hash to sign by");
+        .step(
+            &net::http::signing::challenge("eu-north-1/s3", &bare, length)
+                .expect("the request should be written as a challenge"),
+        )
+        .expect_err("a body sent as it is read with no hash to sign by should be refused");
     assert!(
         unhashed.message.contains("x-amz-content-sha256"),
         "{unhashed}"
@@ -225,7 +247,7 @@ fn an_identity_the_presenter_cannot_sign_with_is_refused_and_no_secret_printed()
     let nobody = SigV4Presenter
         .present(Identity::new("", &held), AUTHORIZATION, &Channel::clear())
         .err()
-        .expect("refused");
+        .expect("a secret presented for no access key should be refused");
     assert!(nobody.message.contains("party-x.aws"), "{nobody}");
     assert!(!nobody.message.contains("wJalrXUtnFEMI"));
     let basic =

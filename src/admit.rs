@@ -104,8 +104,8 @@ impl SigV4Authenticator {
 
     /// The same, holding `secret` as the secret access key of `access_key`.
     #[must_use]
-    pub fn holding(mut self, access_key: &str, secret: Secret) -> Self {
-        self.keys.insert(access_key.to_string(), secret);
+    pub fn holding(mut self, access_key: impl Into<String>, secret: Secret) -> Self {
+        self.keys.insert(access_key.into(), secret);
         self
     }
 }
@@ -114,7 +114,7 @@ impl SigV4Authenticator {
 impl fmt::Debug for SigV4Authenticator {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_tuple("SigV4Authenticator")
-            .field(&self.keys.keys().collect::<Vec<_>>())
+            .field(&self.keys.keys())
             .finish()
     }
 }

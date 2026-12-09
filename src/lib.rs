@@ -44,6 +44,8 @@ pub mod present;
 pub use admit::{SigV4Authenticator, SigV4Inward};
 pub use present::SigV4Presenter;
 
+use std::borrow::Cow;
+
 use authenticate::AuthenticateError;
 use codec::digest::{HmacSha256, Sha256, hmac_sha256, sha256};
 use codec::hex;
@@ -189,11 +191,12 @@ impl Signed {
 /// in constant time.
 #[must_use]
 pub fn mac(secret: &str, credential_scope: &str, to_sign: &str) -> HmacSha256 {
-    let key = credential_scope
-        .split('/')
-        .fold(format!("AWS4{secret}").into_bytes(), |key, step| {
-            hmac_sha256(&key, step.as_bytes()).to_vec()
-        });
+    let mut seed = Vec::with_capacity(4 + secret.len());
+    seed.extend_from_slice(b"AWS4");
+    seed.extend_from_slice(secret.as_bytes());
+    let mut steps = credential_scope.split('/');
+    let first = hmac_sha256(&seed, steps.next().unwrap_or_default().as_bytes());
+    let key = steps.fold(first, |key, step| hmac_sha256(&key, step.as_bytes()));
     let mut mac = HmacSha256::new(&key);
     mac.update(to_sign.as_bytes());
     mac
@@ -209,23 +212,29 @@ pub fn canonical(request: &Request, signed: &str, payload_hash: &str) -> String 
         .map(|(name, value)| format!("{}={}", encode(name, false), encode(value, false)))
         .collect();
     query.sort();
-    let headers: Vec<String> = signed
-        .split(';')
-        .map(|name| {
-            let value = request.header_value(name).unwrap_or("");
-            format!(
-                "{name}:{}\n",
-                value.split_whitespace().collect::<Vec<_>>().join(" ")
-            )
-        })
-        .collect();
-    format!(
-        "{}\n{}\n{}\n{}\n{signed}\n{payload_hash}",
+    let mut canonical = format!(
+        "{}\n{}\n{}\n",
         request.method,
         request.path,
-        query.join("&"),
-        headers.concat()
-    )
+        query.join("&")
+    );
+    for name in signed.split(';') {
+        canonical.push_str(name);
+        canonical.push(':');
+        let value = request.header_value(name).unwrap_or("");
+        for (at, word) in value.split_whitespace().enumerate() {
+            if at > 0 {
+                canonical.push(' ');
+            }
+            canonical.push_str(word);
+        }
+        canonical.push('\n');
+    }
+    canonical.push('\n');
+    canonical.push_str(signed);
+    canonical.push('\n');
+    canonical.push_str(payload_hash);
+    canonical
 }
 
 /// The payload hash `request` signs, its body `length` bytes long: the one
@@ -236,14 +245,14 @@ pub fn canonical(request: &Request, signed: &str, payload_hash: &str) -> String 
 ///
 /// Where the carried hash is not the held body's, or the body is sent as it
 /// is read and no hash is carried to sign it by.
-pub fn payload_of(request: &Request, length: u64) -> Result<String, AuthenticateError> {
+pub fn payload_of(request: &Request, length: u64) -> Result<Cow<'_, str>, AuthenticateError> {
     let held = request.body.len() as u64 == length;
     match request.header_value(PAYLOAD_HEADER) {
         Some(carried) if held && carried != payload_hash(&request.body) => Err(
             AuthenticateError::new("a payload hash the body does not match"),
         ),
-        Some(carried) => Ok(carried.to_string()),
-        None if held => Ok(payload_hash(&request.body)),
+        Some(carried) => Ok(Cow::Borrowed(carried)),
+        None if held => Ok(Cow::Owned(payload_hash(&request.body))),
         None => Err(AuthenticateError::new(format!(
             "a body of {length} bytes sent as it is read, and no x-amz-content-sha256 to sign \
              it by"
