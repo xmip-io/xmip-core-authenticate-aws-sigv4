@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::sync::Arc;
 
 use super::*;
@@ -36,7 +37,7 @@ fn signed(request: Request, scope: &str, access_key: &str, key: &str) -> Request
     else {
         panic!("a signature");
     };
-    assert!(matches!(exchange.step(&[]), Ok(Step::Done)), "said once");
+    assert_matches!(exchange.step(&[]), Ok(Step::Done), "said once");
     assert!(!format!("{said:?}").contains("Signature"), "never printed");
     request.header(
         "Authorization",
@@ -141,8 +142,10 @@ fn a_far_end_admits_a_signed_request_and_refuses_one_tampered_or_signed_elsewher
     let length = sent.body.len() as u64;
     assert!(admitted(&answered(&sent, length, "eu-north-1/sqs")));
     let refused = |request: &Request, scope: &str| {
-        let answer = answered(request, request.body.len() as u64, scope);
-        assert!(matches!(answer, Answer::Refused(_)), "{answer:?}");
+        assert_matches!(
+            answered(request, request.body.len() as u64, scope),
+            Answer::Refused(_)
+        );
     };
     let mut tampered = sent.clone();
     tampered.body = b"Action=SendMessage&MessageBody=UNB".to_vec();
@@ -209,17 +212,19 @@ fn a_body_sent_as_it_is_read_is_signed_by_the_hash_its_head_carries() {
         admitted(&answered(&sent, length, "eu-north-1/s3")),
         "its head alone"
     );
-    let mut arrived = sent.clone();
+    let mut arrived = sent;
     arrived.body.clone_from(&bytes);
     assert!(
         admitted(&answered(&arrived, length, "eu-north-1/s3")),
         "its body arrived"
     );
-    arrived.body[0] = b'X';
-    let answer = answered(&arrived, length, "eu-north-1/s3");
-    assert!(
-        matches!(&answer, Answer::Refused(why) if why.contains("payload hash")),
-        "{answer:?}"
+    *arrived
+        .body
+        .first_mut()
+        .expect("the body should hold bytes") = b'X';
+    assert_matches!(
+        answered(&arrived, length, "eu-north-1/s3"),
+        Answer::Refused(why) if why.contains("payload hash")
     );
     let bare = Request::new("PUT", "/b/k").header(DATE_HEADER, AT);
     let mut exchange = SigV4Presenter

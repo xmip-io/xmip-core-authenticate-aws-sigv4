@@ -1,4 +1,7 @@
 #![forbid(unsafe_code)]
+// A Party's bytes and text are read here: every offset, length and index is
+// checked and refused when it does not fit, never wrapped or a panic.
+#![warn(clippy::arithmetic_side_effects, clippy::indexing_slicing)]
 
 //! Authenticate by AWS Signature Version 4: what a request to an AWS
 //! service carries to prove who sent it, both sides.
@@ -47,6 +50,7 @@ pub use present::SigV4Presenter;
 use std::borrow::Cow;
 
 use authenticate::AuthenticateError;
+use authenticate::zeroed::Zeroizing;
 use codec::digest::{HmacSha256, Sha256, hmac_sha256, sha256};
 use codec::hex;
 use codec::percent::encode;
@@ -188,16 +192,20 @@ impl Signed {
 
 /// The HMAC under the signing key `secret` derives for `credential_scope`,
 /// over `to_sign`: finished it is the signature, and its check compares one
-/// in constant time.
+/// in constant time. The seed and each key derived on the way are
+/// overwritten as they are dropped, as the secret they come from is.
 #[must_use]
 pub fn mac(secret: &str, credential_scope: &str, to_sign: &str) -> HmacSha256 {
-    let mut seed = Vec::with_capacity(4 + secret.len());
+    let mut seed = Zeroizing::new(Vec::with_capacity(secret.len().saturating_add(4)));
     seed.extend_from_slice(b"AWS4");
     seed.extend_from_slice(secret.as_bytes());
     let mut steps = credential_scope.split('/');
-    let first = hmac_sha256(&seed, steps.next().unwrap_or_default().as_bytes());
-    let key = steps.fold(first, |key, step| hmac_sha256(&key, step.as_bytes()));
-    let mut mac = HmacSha256::new(&key);
+    let date = steps.next().unwrap_or_default();
+    let first = Zeroizing::new(hmac_sha256(seed.as_slice(), date.as_bytes()));
+    let key = steps.fold(first, |key, step| {
+        Zeroizing::new(hmac_sha256(key.as_slice(), step.as_bytes()))
+    });
+    let mut mac = HmacSha256::new(key.as_slice());
     mac.update(to_sign.as_bytes());
     mac
 }
